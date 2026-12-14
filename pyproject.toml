@@ -1,0 +1,33 @@
+[project]
+name = "newslytic"
+version = "0.1.0"
+description = "newslytic"
+readme = "README.md"
+authors = [
+    { name = "mayucommits", email = "mayurjanjire111@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "beautifulsoup4>=4.15.0",
+    "feedparser>=6.0.14",
+    "httpx>=0.29.0",
+    "openai>=3.68.0",
+    "psycopg2-binary>=2.9.13",
+    "python-dotenv>=1.2.4",
+    "requests>=2.34.2",
+    "sqlalchemy>=2.1.10",
+    "youtube-transcript-api>=1.2.6",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "app"
+module-root = ""
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+]

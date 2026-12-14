@@ -1,0 +1,1 @@
+"""Newslytic application package."""
