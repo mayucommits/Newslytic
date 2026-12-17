@@ -1,6 +1,9 @@
 import os
 import smtplib
 import html
+import socket
+import ssl
+from email.utils import formataddr, getaddresses
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from dotenv import load_dotenv
@@ -8,29 +11,73 @@ import markdown
 
 load_dotenv()
 
-MY_EMAIL = os.getenv("MY_EMAIL")
-APP_PASSWORD = os.getenv("APP_PASSWORD")
+DEFAULT_SMTP_HOST = "smtp.gmail.com"
+DEFAULT_SMTP_PORT = 465
 
 
-def send_email(subject: str, body_text: str, body_html: str = None, recipients: list = None):
-    if recipients is None:
-        if not MY_EMAIL:
-            raise ValueError("MY_EMAIL environment variable is not set")
-        recipients = [MY_EMAIL]
-    
-    recipients = [r for r in recipients if r is not None]
-    if not recipients:
+class EmailDeliveryError(RuntimeError):
+    """Raised when the configured SMTP server cannot deliver a message."""
+
+
+def _setting(name: str) -> str | None:
+    value = os.getenv(name)
+    return value.strip() if value else None
+
+
+def _recipients(recipients: list[str] | tuple[str, ...] | None, sender: str) -> list[str]:
+    addresses = [sender] if recipients is None else recipients
+    if isinstance(addresses, str):
+        addresses = [addresses]
+    if not isinstance(addresses, (list, tuple)):
+        raise ValueError("recipients must be a list or tuple of email addresses")
+
+    parsed = getaddresses([address.strip() for address in addresses if isinstance(address, str)])
+    valid = [address for _, address in parsed if address and "@" in address]
+    if not valid:
         raise ValueError("No valid recipients provided")
-    
-    if not MY_EMAIL:
+    return valid
+
+
+def _header(value: str, name: str) -> str:
+    if not value or "\r" in value or "\n" in value:
+        raise ValueError(f"{name} must not be empty or contain line breaks")
+    return value
+
+
+def send_email(
+    subject: str,
+    body_text: str,
+    body_html: str | None = None,
+    recipients: list[str] | tuple[str, ...] | None = None,
+) -> None:
+    sender = _setting("MY_EMAIL")
+    password = _setting("APP_PASSWORD")
+    if not sender:
         raise ValueError("MY_EMAIL environment variable is not set")
-    if not APP_PASSWORD:
+    if not password:
         raise ValueError("APP_PASSWORD environment variable is not set")
-    
+
+    subject = _header(subject, "subject")
+    recipient_list = _recipients(recipients, sender)
+    smtp_host = _setting("SMTP_HOST") or DEFAULT_SMTP_HOST
+    if smtp_host.lower() == DEFAULT_SMTP_HOST:
+        # Google displays app passwords in groups, but SMTP expects the 16 letters
+        # without spaces. A normal account password will not work with Gmail SMTP.
+        password = password.replace(" ", "")
+        if len(password) != 16:
+            raise ValueError(
+                "Gmail requires a 16-character App Password in APP_PASSWORD. "
+                "Create one in your Google Account security settings."
+            )
+    try:
+        smtp_port = int(_setting("SMTP_PORT") or DEFAULT_SMTP_PORT)
+    except ValueError as error:
+        raise ValueError("SMTP_PORT must be an integer") from error
+
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
-    msg["From"] = MY_EMAIL
-    msg["To"] = ", ".join(recipients)
+    msg["From"] = formataddr(("Newslytic", sender))
+    msg["To"] = ", ".join(recipient_list)
     
     part1 = MIMEText(body_text, "plain")
     msg.attach(part1)
@@ -39,9 +86,19 @@ def send_email(subject: str, body_text: str, body_html: str = None, recipients: 
         part2 = MIMEText(body_html, "html")
         msg.attach(part2)
     
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
-        smtp.login(MY_EMAIL, APP_PASSWORD)
-        smtp.sendmail(MY_EMAIL, recipients, msg.as_string())
+    try:
+        with smtplib.SMTP_SSL(
+            smtp_host,
+            smtp_port,
+            timeout=30,
+            context=ssl.create_default_context(),
+        ) as smtp:
+            smtp.login(sender, password)
+            smtp.sendmail(sender, recipient_list, msg.as_string())
+    except (smtplib.SMTPException, OSError, socket.timeout) as error:
+        raise EmailDeliveryError(
+            f"Could not send email through {smtp_host}:{smtp_port}: {error}"
+        ) from error
 
 
 def markdown_to_html(markdown_text: str) -> str:
@@ -234,9 +291,10 @@ def digest_to_html(digest_response) -> str:
 
 
 def send_email_to_self(subject: str, body: str):
-    if not MY_EMAIL:
+    sender = _setting("MY_EMAIL")
+    if not sender:
         raise ValueError("MY_EMAIL environment variable is not set. Please set it in your .env file.")
-    send_email(subject, body, recipients=[MY_EMAIL])
+    send_email(subject, body, recipients=[sender])
 
 
 if __name__ == "__main__":

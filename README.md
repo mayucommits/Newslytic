@@ -31,7 +31,10 @@ uv sync
 docker compose --env-file .env -f docker\docker-compose.yml up -d
 ```
 
-The pipeline creates its tables on startup. Run the full daily pipeline with:
+The pipeline creates its tables on startup. Email is delivered through Gmail by default;
+use a 16-character Gmail App Password for `APP_PASSWORD` (not your regular Google password). You can
+override `SMTP_HOST` and `SMTP_PORT` for another SSL-enabled SMTP provider. Run the full
+daily pipeline with:
 
 ```powershell
 uv run python main.py
@@ -42,3 +45,9 @@ Optional arguments set the lookback window in hours and the number of email arti
 ```powershell
 uv run python main.py 24 10
 ```
+
+On Gemini's free tier, leave `MAX_DIGESTS_PER_RUN=10` and
+`GEMINI_MIN_REQUEST_INTERVAL_SECONDS=13` in `.env`. This uses about 13 requests
+per run (10 summaries, two rankings, and the email introduction), spaced below
+five requests per minute and below the 20 daily-request limit. It takes about
+three minutes to complete.

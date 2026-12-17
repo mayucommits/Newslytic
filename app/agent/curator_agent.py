@@ -79,13 +79,14 @@ Preferences:
 Provide a relevance score (0.0-10.0) and rank (1-{len(digests)}) for each article, ordered from most to least relevant."""
 
         try:
-            return generate_structured_response(
+            response = generate_structured_response(
                 self.client,
                 instructions=self.system_prompt,
                 prompt=user_prompt,
                 response_schema=RankedDigestList,
                 temperature=0.3,
             )
+            return response.articles
         except GeminiAuthenticationError:
             raise
         except Exception as e:

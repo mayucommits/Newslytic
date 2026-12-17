@@ -1,4 +1,5 @@
 import os
+import time
 from typing import TypeVar
 
 from google import genai
@@ -10,7 +11,11 @@ load_dotenv()
 
 
 MODEL = "gemini-3.8-flash"
+# Gemini free tier permits five requests per minute. Keep a small buffer above
+# 12 seconds so a normal daily run remains below that rolling-window limit.
+DEFAULT_MIN_REQUEST_INTERVAL_SECONDS = 13.0
 ModelT = TypeVar("ModelT", bound=BaseModel)
+_last_request_at = 0.0
 
 
 class GeminiAuthenticationError(RuntimeError):
@@ -24,6 +29,25 @@ def create_gemini_client() -> genai.Client:
     return genai.Client(api_key=api_key)
 
 
+def _wait_for_rate_limit() -> None:
+    global _last_request_at
+    raw_interval = os.getenv(
+        "GEMINI_MIN_REQUEST_INTERVAL_SECONDS",
+        str(DEFAULT_MIN_REQUEST_INTERVAL_SECONDS),
+    )
+    try:
+        interval = float(raw_interval)
+    except ValueError as error:
+        raise RuntimeError("GEMINI_MIN_REQUEST_INTERVAL_SECONDS must be a number") from error
+    if interval < 0:
+        raise RuntimeError("GEMINI_MIN_REQUEST_INTERVAL_SECONDS must not be negative")
+
+    remaining = interval - (time.monotonic() - _last_request_at)
+    if remaining > 0:
+        time.sleep(remaining)
+    _last_request_at = time.monotonic()
+
+
 def generate_structured_response(
     client: genai.Client,
     *,
@@ -33,6 +57,7 @@ def generate_structured_response(
     temperature: float,
 ) -> ModelT:
     try:
+        _wait_for_rate_limit()
         response = client.models.generate_content(
             model=MODEL,
             contents=prompt,

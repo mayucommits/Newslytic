@@ -13,6 +13,8 @@ from app.services.process_curator import curate_digests
 from app.services.process_digest import process_digests
 from app.services.process_email import send_digest_email
 
+DEFAULT_MAX_DIGESTS_PER_RUN = 10
+
 
 def _validate_configuration() -> None:
     required = ("GEMINI_API_KEY", "MY_EMAIL", "APP_PASSWORD")
@@ -22,6 +24,17 @@ def _validate_configuration() -> None:
             "Missing required .env settings for the full pipeline: "
             + ", ".join(missing)
         )
+
+
+def _max_digests_per_run() -> int:
+    raw_value = os.getenv("MAX_DIGESTS_PER_RUN", str(DEFAULT_MAX_DIGESTS_PER_RUN))
+    try:
+        value = int(raw_value)
+    except ValueError as error:
+        raise RuntimeError("MAX_DIGESTS_PER_RUN must be a positive integer") from error
+    if value < 1:
+        raise RuntimeError("MAX_DIGESTS_PER_RUN must be a positive integer")
+    return value
 
 
 def run_daily_pipeline(hours: int = 24, top_n: int = 10) -> dict:
@@ -43,7 +56,10 @@ def run_daily_pipeline(hours: int = 24, top_n: int = 10) -> dict:
     }
 
     markdown = process_anthropic_markdown()
-    digests = process_digests()
+    # The free Gemini tier allows 20 requests per day.  Each digest costs one
+    # request, and curation plus the email introduction cost three more.
+    # Keep the default below that limit while leaving room for future changes.
+    digests = process_digests(limit=_max_digests_per_run())
     curation = curate_digests(hours=hours)
     email = send_digest_email(hours=hours, top_n=top_n)
 
